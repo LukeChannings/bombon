@@ -13,8 +13,17 @@ use crate::cyclonedx::{
 use crate::derivation::Derivation;
 use crate::runtime_input::RuntimeInput;
 
+/// Which store paths become components beside the runtime ones that a derivation describes.
+pub struct Inclusion {
+    /// The buildtime dependencies that are not runtime dependencies.
+    pub buildtime_dependencies: bool,
+    /// A component that shares its purl with another one, like another output of the same
+    /// derivation.
+    pub duplicate_purls: bool,
+}
+
 pub fn transform(
-    include_buildtime_dependencies: bool,
+    inclusion: &Inclusion,
     exclude: &[String],
     serial_number_seed: &str,
     target_path: &str,
@@ -52,7 +61,7 @@ pub fn transform(
         .unique_by(|d| d.name.clone().unwrap_or(d.path.clone()));
 
     let mut all_derivations = runtime_derivations.collect::<Vec<_>>();
-    if include_buildtime_dependencies {
+    if inclusion.buildtime_dependencies {
         all_derivations.extend(buildtime_derivations);
     }
 
@@ -94,14 +103,16 @@ pub fn transform(
             .extend(components.extend_from_directory(sbom_path, &derivation_path)?);
     }
 
-    components.deduplicate();
+    if !inclusion.duplicate_purls {
+        components.deduplicate();
+    }
 
     let dependencies = CycloneDXDependencies::assemble(
         &components,
         &target_derivation,
         &runtime_input,
         &buildtime_input,
-        include_buildtime_dependencies,
+        inclusion.buildtime_dependencies,
         vendored_dependencies,
     );
 

@@ -10,6 +10,7 @@ drv:
 {
   extraPaths ? [ ],
   includeBuildtimeDependencies ? false,
+  deduplicate ? true,
   excludes ? [ ],
 }:
 
@@ -17,6 +18,9 @@ let
   args =
     lib.optionals includeBuildtimeDependencies [
       "--include-buildtime-dependencies"
+    ]
+    ++ lib.optionals (!deduplicate) [
+      "--no-deduplicate"
     ]
     ++ lib.optionals (excludes != [ ]) (lib.map (e: "--exclude=${lib.escapeShellArg e}") excludes);
 in

@@ -136,6 +136,9 @@ An SBOM built from this new derivation will now include the vendored dependencie
   but you still want their contents to appear in the SBOM. The `extraPaths`
   will appear as components of the main derivation.
 - `includeBuildtimeDependencies`: boolean flag to include buildtime dependencies in output.
+- `deduplicate`: keep only the first of the components that share a purl, like
+  the outputs of one derivation (the default). Set it to `false` to keep each
+  store path as a component of its own.
 - `excludes`: a list of regex patterns of store paths to exclude from the final
   SBOM.
 

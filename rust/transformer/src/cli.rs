@@ -3,13 +3,18 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Parser;
 
-use crate::transform::transform;
+use crate::transform::{Inclusion, transform};
 
 #[derive(Parser)]
 pub struct Cli {
     /// Include buildtime dependencies in output
     #[arg(long)]
     include_buildtime_dependencies: bool,
+
+    /// Keep a component that shares its purl with another one, like another output of the same
+    /// derivation, instead of only the first.
+    #[arg(long)]
+    no_deduplicate: bool,
 
     /// Regex pattern of store paths to exclude from the final SBOM.
     ///
@@ -39,7 +44,10 @@ pub struct Cli {
 impl Cli {
     pub fn call(self) -> Result<()> {
         transform(
-            self.include_buildtime_dependencies,
+            &Inclusion {
+                buildtime_dependencies: self.include_buildtime_dependencies,
+                duplicate_purls: self.no_deduplicate,
+            },
             &self.exclude,
             &self.serial_number_seed,
             &self.target,
