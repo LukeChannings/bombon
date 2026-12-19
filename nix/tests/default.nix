@@ -325,6 +325,7 @@ let
     ];
   } "touch $out";
   shardsOf = drv: (buildtimeDependencies drv { }).shards;
+
   # A version ending in a build id: from its store path alone it cannot be told
   # from a version followed by an output's name.
   hidden = pkgs.runCommand "hidden-1.0-abc" {
@@ -339,6 +340,13 @@ let
   hiding = pkgs.runCommand "hiding-1.0" { } "echo ${hidden} > $out";
 
   unreferenced = pkgs.runCommand "unreferenced-1.0" { } "touch $out";
+
+  # Reaches `guessed` only through the context of a string, which the walk does
+  # not follow, so bombon knows it by its store path alone.
+  guessed = pkgs.runCommand "guessed-1.0" { } "touch $out";
+  guessing = pkgs.runCommand "guessing-1.0" { buildInputs = [ pkgs.hello ]; } ''
+    echo ${guessed} ${pkgs.hello} > $out
+  '';
 
   genAttrsFromDrvs =
     drvs: f: builtins.listToAttrs (map (d: pkgs.lib.nameValuePair d.name (f d.drv d.options)) drvs);
@@ -426,6 +434,33 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
     jq -e '[.components[] | select(.name | startswith("hidden"))] | length == 0' "$broken"
     touch $out
   '';
+
+  # Without the fallback, a store path no derivation describes is left out
+  # instead of named from the store path.
+  no-store-path-fallback =
+    pkgs.runCommand "no-store-path-fallback" { nativeBuildInputs = [ pkgs.jq ]; }
+      ''
+        plain="${buildBom guessing { }}"
+        strict="${buildBom guessing { storePathFallback = false; }}"
+        jq -e '[.components[] | select(.name == "guessed")] | length == 1' "$plain"
+        jq -e '[.components[] | select(.name == "guessed")] | length == 0' "$strict"
+        jq -e '[.components[] | select(.name == "hello")] | length == 1' "$strict"
+        touch $out
+      '';
+
+  # A described store path is kept without the fallback.
+  described-without-fallback =
+    pkgs.runCommand "described-without-fallback" { nativeBuildInputs = [ pkgs.jq ]; }
+      ''
+        sbom="${
+          buildBom hiding {
+            describe = [ hidden ];
+            storePathFallback = false;
+          }
+        }"
+        jq -e '[.components[] | select(.name == "hidden" and .version == "1.0-abc")] | length == 1' "$sbom"
+        touch $out
+      '';
 
   hand-rolled-license =
     pkgs.runCommand "hand-rolled-license-check" { nativeBuildInputs = [ pkgs.jq ]; }

@@ -11,6 +11,7 @@ drv:
   extraPaths ? [ ],
   describe ? [ ],
   includeBuildtimeDependencies ? false,
+  storePathFallback ? true,
   excludes ? [ ],
 }:
 
@@ -18,6 +19,9 @@ let
   args =
     lib.optionals includeBuildtimeDependencies [
       "--include-buildtime-dependencies"
+    ]
+    ++ lib.optionals (!storePathFallback) [
+      "--no-store-path-fallback"
     ]
     ++ lib.optionals (excludes != [ ]) (lib.map (e: "--exclude=${lib.escapeShellArg e}") excludes);
 in

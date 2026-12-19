@@ -13,8 +13,16 @@ use crate::cyclonedx::{
 use crate::derivation::Derivation;
 use crate::runtime_input::RuntimeInput;
 
+/// Which store paths become components beside the runtime ones that a derivation describes.
+pub struct Inclusion {
+    /// The buildtime dependencies that are not runtime dependencies.
+    pub buildtime_dependencies: bool,
+    /// A runtime store path that no derivation describes, named from its store path.
+    pub store_path_fallback: bool,
+}
+
 pub fn transform(
-    include_buildtime_dependencies: bool,
+    inclusion: &Inclusion,
     exclude: &[String],
     serial_number_seed: &str,
     target_path: &str,
@@ -36,12 +44,16 @@ pub fn transform(
     // Augment the runtime input with information from the buildtime input. The buildtime input,
     // however, is not a strict superset of the runtime input. This has to do with how we query the
     // buildinputs from Nix and how dependencies can "hide" in String Contexts.
-    let runtime_derivations = runtime_input.paths.iter().map(|store_path| {
+    let runtime_derivations = runtime_input.paths.iter().filter_map(|store_path| {
         buildtime_input
             .0
             .get(store_path)
             .map(ToOwned::to_owned)
-            .unwrap_or(Derivation::from_store_path(store_path))
+            .or_else(|| {
+                inclusion
+                    .store_path_fallback
+                    .then(|| Derivation::from_store_path(store_path))
+            })
     });
 
     let buildtime_derivations = buildtime_input
@@ -53,7 +65,7 @@ pub fn transform(
         .unique_by(|d| d.name.clone().unwrap_or(d.path.clone()));
 
     let mut all_derivations = runtime_derivations.collect::<Vec<_>>();
-    if include_buildtime_dependencies {
+    if inclusion.buildtime_dependencies {
         all_derivations.extend(buildtime_derivations);
     }
 
@@ -102,7 +114,7 @@ pub fn transform(
         &target_derivation,
         &runtime_input,
         &buildtime_input,
-        include_buildtime_dependencies,
+        inclusion.buildtime_dependencies,
         vendored_dependencies,
     );
 

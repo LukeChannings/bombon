@@ -144,6 +144,10 @@ An SBOM built from this new derivation will now include the vendored dependencie
   finds itself wins over its description, and one that does not evaluate is
   left out.
 - `includeBuildtimeDependencies`: boolean flag to include buildtime dependencies in output.
+- `storePathFallback`: when a store path of the closure has no derivation that
+  bombon found, it guesses the component's name and version from the store
+  path (the default). Set it to `false` to leave such a store path out of the
+  SBOM instead.
 - `excludes`: a list of regex patterns of store paths to exclude from the final
   SBOM.
 
