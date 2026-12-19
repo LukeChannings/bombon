@@ -26,6 +26,17 @@
   `pkg:github/jqlang/jq@jq-1.8.1`. It is used instead of the `pkg:nix` purl
   derived from the name and version.
 
+### Changed
+
+- The buildtime walk is split into shards by the first character of each
+  entry's store hash, written with `builtins.toFile` under names that do not
+  mention the derivation, so that SBOMs of derivations that reach the same
+  dependencies share them. The entries are sorted by store path, and an entry
+  that several `extraPaths` reach is listed once. The walk keeps only the
+  `meta` fields the transformer reads (`license`, `homepage`, `description`,
+  `position`, and `identifiers.{cpe,purl,possibleCPEs}`). The SBOM does not
+  change.
+
 ### Fixed
 
 - Fixed `passthruVendoredSbom.pnpm` for packages that use their pnpm store

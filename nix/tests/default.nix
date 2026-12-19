@@ -1,6 +1,7 @@
 {
   pkgs,
   buildBom,
+  buildtimeDependencies,
   passthruVendoredSbom,
 }:
 
@@ -211,6 +212,20 @@ let
       ln -s $sbom $out
     '';
 
+  # Two roots that reach the same dependencies and differ only in themselves,
+  # like the toplevels of two machines of one platform.
+  walkRoot =
+    name:
+    pkgs.runCommand name {
+      buildInputs = [
+        pkgs.hello
+        pkgs.zlib
+      ];
+    } "touch $out";
+  walkA = walkRoot "walk-a";
+  walkB = walkRoot "walk-b";
+  shardsOf = drv: (buildtimeDependencies drv [ ]).shards;
+
   genAttrsFromDrvs =
     drvs: f: builtins.listToAttrs (map (d: pkgs.lib.nameValuePair d.name (f d.drv d.options)) drvs);
 in
@@ -237,4 +252,66 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
         jq -e '[.metadata.component.licenses[].expression] | unique == ["LicenseRef-acme-proprietary"]' "$sbom"
         touch $out
       '';
+
+  # The walk is split into shards named after the first character of the store
+  # hash of their entries, by nothing else, so that roots share them. Two roots
+  # differ in the shard of each of their own entries.
+  buildtime-shards =
+    let
+      shardsA = shardsOf walkA;
+      shardsB = shardsOf walkB;
+      onlyInA = pkgs.lib.subtractLists shardsB shardsA;
+      onlyInB = pkgs.lib.subtractLists shardsA shardsB;
+    in
+    pkgs.runCommand "buildtime-shards" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      ${
+        if pkgs.lib.length shardsA > 2 && pkgs.lib.length onlyInA <= 2 && pkgs.lib.length onlyInB <= 2 then
+          ""
+        else
+          ''
+            echo "the walks of two roots differ in ${toString (pkgs.lib.length onlyInA)} shards, expected at most 2 (one per root) of ${toString (pkgs.lib.length shardsA)}" >&2
+            exit 1
+          ''
+      }
+
+      for shard in ${toString shardsA}; do
+        name=$(basename "$shard")
+        if ! [[ "$name" =~ ^[0-9a-z]{32}-bombon-buildtime-dependencies-[0-9a-df-np-sv-z]\.json$ ]]; then
+          echo "unexpected shard name: $name" >&2
+          exit 1
+        fi
+        key=''${name%.json}
+        key=''${key: -1}
+        jq -e --arg key "$key" '
+          length > 0
+          and all(.[]; (.path | ltrimstr("${builtins.storeDir}/") | .[0:1]) == $key)
+          and ([.[].path] == ([.[].path] | sort))
+        ' "$shard"
+      done
+
+      jq -e --slurp '
+        add | (map(.path) | length) == (map(.path) | unique | length)
+      ' ${toString shardsA}
+
+      touch $out
+    '';
+
+  # Only the `meta` fields that the transformer reads are in the walk.
+  buildtime-meta = pkgs.runCommand "buildtime-meta" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    jq -e --slurp '
+      add as $entries
+      | ($entries | map(.meta // {} | keys[]) | unique
+          | all(. as $k | ["description", "homepage", "identifiers", "license", "position"] | index($k)))
+      and ($entries | map(.meta.identifiers // {} | keys[]) | unique
+          | all(. as $k | ["cpe", "possibleCPEs", "purl"] | index($k)))
+      and ($entries | map(.meta.identifiers.possibleCPEs // [] | .[] | keys[]) | unique
+          | all(. == "cpe"))
+      and ($entries | map(.meta.license // empty | select(type == "array") | .[] | keys[]) | unique
+          | all(. as $k | ["fullName", "spdxId"] | index($k)))
+      and ($entries | map(select(.pname == "hello") | .meta) | .[0]
+          | (.description | type) == "string" and (.homepage | type) == "string"
+            and .license == "GPL-3.0-or-later" and (.position | type) == "string")
+    ' ${toString (shardsOf walkA)}
+    touch $out
+  '';
 }

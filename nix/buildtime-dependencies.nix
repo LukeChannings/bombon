@@ -1,6 +1,5 @@
 {
   lib,
-  writeText,
   runCommand,
   jq,
   fetchurl,
@@ -39,10 +38,13 @@ let
     inherit drv;
   };
 
-  # Walk through the whole DAG of dependencies, using the `outPath` as an
-  # index for the elements.
+  # Walk through the whole DAG of dependencies of `drvs`, using the `outPath` as
+  # an index for the elements, so that an element reached from several of them is
+  # listed once.
   #
-  # Returns a list of all of `drv`'s buildtime dependencies.
+  # Returns a list of all of `drvs`' buildtime dependencies, sorted by store path
+  # so that the order of the walk, which depends on the roots, does not leak
+  # into the output.
   # Elements in the list have two fields:
   #
   #  - key: the store path of the input.
@@ -50,11 +52,13 @@ let
   #
   # All outputs are included because they have different outPaths
   buildtimeDerivations =
-    drv0:
-    builtins.genericClosure {
-      startSet = map wrap (drvOutputs drv0);
-      operator = item: map wrap (lib.concatLists (drvDeps item.drv));
-    };
+    drvs:
+    lib.sort (a: b: a.key < b.key) (
+      builtins.genericClosure {
+        startSet = map wrap (lib.concatMap drvOutputs drvs);
+        operator = item: map wrap (lib.concatLists (drvDeps item.drv));
+      }
+    );
 
   # Like lib.getAttrs but omit attrs that do not exist.
   optionalGetAttrs =
@@ -76,16 +80,42 @@ let
           lib.licenses.toSPDX license
         else if lib.isString license then
           license
-        else if license ? spdxId then
-          license.spdxId
-        else
-          "LicenseRef-unknown";
+        else license.spdxId or "LicenseRef-unknown";
 
-      meta = lib.recursiveUpdate drv.meta (
-        lib.optionalAttrs (drv.meta ? license) {
-          license = if !(lib.isList drv.meta.license) then toSPDX drv.meta.license else drv.meta.license;
+      # Only what the transformer reads: the rest of `meta` (platforms,
+      # maintainers, long descriptions, ...) is most of the walk's bytes.
+      keepAttrs = names: x: if lib.isAttrs x then optionalGetAttrs names x else x;
+
+      meta =
+        optionalGetAttrs [
+          "homepage"
+          "description"
+          "position"
+        ] drv.meta
+        // lib.optionalAttrs (drv.meta ? license) {
+          license =
+            if lib.isList drv.meta.license then
+              map (keepAttrs [
+                "fullName"
+                "spdxId"
+              ]) drv.meta.license
+            else
+              toSPDX drv.meta.license;
         }
-      );
+        // lib.optionalAttrs (drv.meta ? identifiers) {
+          identifiers =
+            let
+              identifiers = optionalGetAttrs [
+                "cpe"
+                "purl"
+                "possibleCPEs"
+              ] drv.meta.identifiers;
+            in
+            identifiers
+            // lib.optionalAttrs (identifiers ? possibleCPEs) {
+              possibleCPEs = map (keepAttrs [ "cpe" ]) identifiers.possibleCPEs;
+            };
+        };
     in
     (optionalGetAttrs [
       "name"
@@ -125,32 +155,49 @@ drv: extraPaths:
 
 let
 
-  allDrvs = [ drv ] ++ extraPaths;
+  entries = map (item: {
+    inherit (item) key;
+    fields = fields item.drv;
+  }) (buildtimeDerivations ([ drv ] ++ extraPaths));
 
-  allBuildtimeDerivations = lib.flatten (map buildtimeDerivations allDrvs);
+  # The first character of the store hash: a store path's hash has no
+  # structure, so the entries spread evenly over at most 32 shards.
+  shardKey =
+    key:
+    builtins.substring (builtins.stringLength builtins.storeDir + 1) 1 (
+      builtins.unsafeDiscardStringContext key
+    );
 
-  allFields = map (item: fields item.drv) allBuildtimeDerivations;
-
+  # The shards are named and written without any mention of the root, so that
+  # roots which reach the same entries (and a root at two commits) share them.
+  # Only the shard that holds an entry that differs is new.
+  #
   # The transformer reads only the patches and vendored SBOMs. The other store
   # paths are just names to it, and with their context building the SBOM
   # would realise the whole build closure.
-  unformattedJson = writeText "${drv.name}-unformatted-buildtime-dependencies.json" (
-    builtins.unsafeDiscardStringContext (builtins.toJSON allFields)
-  );
+  shards = lib.mapAttrsToList (
+    shard: items:
+    builtins.toFile "bombon-buildtime-dependencies-${shard}.json" (
+      builtins.unsafeDiscardStringContext (builtins.toJSON (map (item: item.fields) items))
+    )
+  ) (builtins.groupBy (item: shardKey item.key) entries);
 
   readPaths = lib.concatMap (
-    f: f.patches ++ lib.optional (f ? vendoredSbom) f.vendoredSbom
-  ) allFields;
+    item: item.fields.patches ++ lib.optional (item.fields ? vendoredSbom) item.fields.vendoredSbom
+  ) entries;
 
 in
 
-# Format the json so that the transformer can better report where errors occur
+# Join the shards and format the json so that the transformer can better report
+# where errors occur. The transformer collects the entries by their path, so
+# their order does not matter to it.
 runCommand "${drv.name}-buildtime-dependencies.json"
   {
     # There are too many paths for an environment variable.
     __structuredAttrs = true;
     inherit readPaths;
+    passthru = { inherit shards; };
   }
   ''
-    ${jq}/bin/jq < ${unformattedJson} > "$out"
+    ${jq}/bin/jq --slurp 'add // []' ${lib.escapeShellArgs shards} > "$out"
   ''
