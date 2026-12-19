@@ -136,7 +136,9 @@ let
   # A described derivation is not walked and has no build-time edges of its
   # own: it only names the store paths of its outputs. One that does not
   # evaluate is left out, since a description is never a reason for the SBOM
-  # not to evaluate.
+  # not to evaluate. It is forced as the JSON it becomes, which names a patch
+  # by its store path, rather than deeply, which would walk into the patch's
+  # derivation.
   describedFields = lib.concatMap (
     described:
     let
@@ -146,7 +148,7 @@ let
             drvOutputs described
           );
         in
-        builtins.deepSeq outputs outputs
+        builtins.seq (builtins.toJSON outputs) outputs
       );
     in
     if attempt.success then attempt.value else [ ]

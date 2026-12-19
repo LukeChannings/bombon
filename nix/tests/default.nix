@@ -218,6 +218,7 @@ let
     pname = "hidden";
     version = "1.0-abc";
     src.urls = [ "https://example.org/hidden-1.0-abc.tar.gz" ];
+    patches = [ (pkgs.writeText "hidden.patch" "--- a\n+++ b\n") ];
   } "touch $out";
 
   # Reaches `hidden` only through the context of a string, which the walk does
@@ -263,7 +264,8 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
     jq -e '[.components[] | select(.name == "hidden")]
       | length == 1
         and .[0].version == "1.0-abc"
-        and (.[0].externalReferences | map(.url)) == ["https://example.org/hidden-1.0-abc.tar.gz"]' "$described"
+        and (.[0].externalReferences | map(.url)) == ["https://example.org/hidden-1.0-abc.tar.gz"]
+        and (.[0].pedigree.patches | length) == 1' "$described"
     jq -e '[.components[] | select(.name | startswith("unreferenced"))] | length == 0' "$described"
     jq -e '[.components[] | select(.name | startswith("hidden"))] | length == 0' "$broken"
     touch $out
