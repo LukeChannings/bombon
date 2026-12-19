@@ -16,6 +16,11 @@ pub struct Cli {
     #[arg(long)]
     no_store_path_fallback: bool,
 
+    /// Keep a component that shares its purl with another one, like another output of the same
+    /// derivation, instead of only the first.
+    #[arg(long)]
+    no_deduplicate: bool,
+
     /// Regex pattern of store paths to exclude from the final SBOM.
     ///
     /// Can be given multiple times to exclude multiple patterns.
@@ -47,6 +52,7 @@ impl Cli {
             &Inclusion {
                 buildtime_dependencies: self.include_buildtime_dependencies,
                 store_path_fallback: !self.no_store_path_fallback,
+                duplicate_purls: self.no_deduplicate,
             },
             &self.exclude,
             &self.serial_number_seed,

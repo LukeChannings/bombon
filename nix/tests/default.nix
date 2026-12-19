@@ -481,6 +481,17 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
     touch $out
   '';
 
+  # The outputs of one derivation share a purl, and are kept apart without
+  # deduplication.
+  no-deduplicate = pkgs.runCommand "no-deduplicate" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    plain="${buildBom pkgs.curl { }}"
+    all="${buildBom pkgs.curl { deduplicate = false; }}"
+    jq -e '[.components[] | select(.name == "curl")] | length == 1' "$plain"
+    jq -e '[.components[] | select(.name == "curl") | ."bom-ref"]
+      | length > 1 and length == (unique | length)' "$all"
+    touch $out
+  '';
+
   hand-rolled-license =
     pkgs.runCommand "hand-rolled-license-check" { nativeBuildInputs = [ pkgs.jq ]; }
       ''

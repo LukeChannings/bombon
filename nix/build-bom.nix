@@ -12,6 +12,7 @@ drv:
   describe ? [ ],
   includeBuildtimeDependencies ? false,
   storePathFallback ? true,
+  deduplicate ? true,
   excludes ? [ ],
 }:
 
@@ -22,6 +23,9 @@ let
     ]
     ++ lib.optionals (!storePathFallback) [
       "--no-store-path-fallback"
+    ]
+    ++ lib.optionals (!deduplicate) [
+      "--no-deduplicate"
     ]
     ++ lib.optionals (excludes != [ ]) (lib.map (e: "--exclude=${lib.escapeShellArg e}") excludes);
 in

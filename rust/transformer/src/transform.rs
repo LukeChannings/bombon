@@ -19,6 +19,9 @@ pub struct Inclusion {
     pub buildtime_dependencies: bool,
     /// A runtime store path that no derivation describes, named from its store path.
     pub store_path_fallback: bool,
+    /// A component that shares its purl with another one, like another output of the same
+    /// derivation.
+    pub duplicate_purls: bool,
 }
 
 pub fn transform(
@@ -107,7 +110,9 @@ pub fn transform(
             .extend(components.extend_from_directory(sbom_path, &derivation_path)?);
     }
 
-    components.deduplicate();
+    if !inclusion.duplicate_purls {
+        components.deduplicate();
+    }
 
     let dependencies = CycloneDXDependencies::assemble(
         &components,
