@@ -3,13 +3,18 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Parser;
 
-use crate::transform::transform;
+use crate::transform::{Inclusion, transform};
 
 #[derive(Parser)]
 pub struct Cli {
     /// Include buildtime dependencies in output
     #[arg(long)]
     include_buildtime_dependencies: bool,
+
+    /// Leave out a runtime store path that no derivation describes, instead of guessing its
+    /// name and version from the store path.
+    #[arg(long)]
+    no_store_path_fallback: bool,
 
     /// Regex pattern of store paths to exclude from the final SBOM.
     ///
@@ -39,7 +44,10 @@ pub struct Cli {
 impl Cli {
     pub fn call(self) -> Result<()> {
         transform(
-            self.include_buildtime_dependencies,
+            &Inclusion {
+                buildtime_dependencies: self.include_buildtime_dependencies,
+                store_path_fallback: !self.no_store_path_fallback,
+            },
             &self.exclude,
             &self.serial_number_seed,
             &self.target,

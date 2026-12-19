@@ -211,6 +211,13 @@ let
       ln -s $sbom $out
     '';
 
+  # Reaches `guessed` only through the context of a string, which the walk does
+  # not follow, so bombon knows it by its store path alone.
+  guessed = pkgs.runCommand "guessed-1.0" { } "touch $out";
+  guessing = pkgs.runCommand "guessing-1.0" { buildInputs = [ pkgs.hello ]; } ''
+    echo ${guessed} ${pkgs.hello} > $out
+  '';
+
   genAttrsFromDrvs =
     drvs: f: builtins.listToAttrs (map (d: pkgs.lib.nameValuePair d.name (f d.drv d.options)) drvs);
 in
@@ -229,6 +236,19 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
     jq -e '[.metadata.component.externalReferences[] | select(.type == "vcs") | .url] | length == ${toString (builtins.length pkgs.tzdata.srcs)} and all(startswith("https://"))' "$sbom"
     touch $out
   '';
+
+  # Without the fallback, a store path no derivation describes is left out
+  # instead of named from the store path.
+  no-store-path-fallback =
+    pkgs.runCommand "no-store-path-fallback" { nativeBuildInputs = [ pkgs.jq ]; }
+      ''
+        plain="${buildBom guessing { }}"
+        strict="${buildBom guessing { storePathFallback = false; }}"
+        jq -e '[.components[] | select(.name == "guessed")] | length == 1' "$plain"
+        jq -e '[.components[] | select(.name == "guessed")] | length == 0' "$strict"
+        jq -e '[.components[] | select(.name == "hello")] | length == 1' "$strict"
+        touch $out
+      '';
 
   hand-rolled-license =
     pkgs.runCommand "hand-rolled-license-check" { nativeBuildInputs = [ pkgs.jq ]; }

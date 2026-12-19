@@ -4,6 +4,9 @@
 
 ### Added
 
+- Added the `storePathFallback` option to `buildBom`. Set to `false`, a store
+  path of the closure that no derivation describes is left out of the SBOM
+  instead of named from a guess at its store path.
 - Added `passthruVendoredSbom.npm` to generate SBOMs for vendored npm
   dependencies of packages that use `npmConfigHook` (e.g. anything built with
   `buildNpmPackage`). The SBOM is generated with `npm sbom`.
