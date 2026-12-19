@@ -224,6 +224,34 @@ let
     } "touch $out";
   walkA = walkRoot "walk-a";
   walkB = walkRoot "walk-b";
+
+  # nixpkgs derives `meta.identifiers` from the parts, and adds `v1` and the parts themselves.
+  metaFixture = pkgs.runCommand "meta-fixture-1.0" {
+    pname = "meta-fixture";
+    version = "1.0";
+    meta = {
+      description = "A package with a list of licenses and identifiers";
+      license = [
+        pkgs.lib.licenses.mit
+        pkgs.lib.licenses.asl20
+      ];
+      identifiers = {
+        cpeParts = pkgs.lib.meta.cpeFullVersionWithVendor "acme" "1.0";
+        purlParts = {
+          type = "generic";
+          spec = "meta-fixture@1.0";
+        };
+      };
+      longDescription = "Not read by the transformer";
+      platforms = pkgs.lib.platforms.all;
+    };
+  } "touch $out";
+  metaRoot = pkgs.runCommand "meta-root" {
+    buildInputs = [
+      pkgs.hello
+      metaFixture
+    ];
+  } "touch $out";
   shardsOf = drv: (buildtimeDependencies drv [ ]).shards;
 
   genAttrsFromDrvs =
@@ -265,11 +293,16 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
     in
     pkgs.runCommand "buildtime-shards" { nativeBuildInputs = [ pkgs.jq ]; } ''
       ${
-        if pkgs.lib.length shardsA > 2 && pkgs.lib.length onlyInA <= 2 && pkgs.lib.length onlyInB <= 2 then
+        if pkgs.lib.length shardsA > 2
+          && pkgs.lib.length onlyInA >= 1
+          && pkgs.lib.length onlyInA <= 2
+          && pkgs.lib.length onlyInB >= 1
+          && pkgs.lib.length onlyInB <= 2
+        then
           ""
         else
           ''
-            echo "the walks of two roots differ in ${toString (pkgs.lib.length onlyInA)} shards, expected at most 2 (one per root) of ${toString (pkgs.lib.length shardsA)}" >&2
+            echo "the walks of two roots differ in ${toString (pkgs.lib.length onlyInA)} and ${toString (pkgs.lib.length onlyInB)} shards, expected 1 or 2 (their own entries) of ${toString (pkgs.lib.length shardsA)}" >&2
             exit 1
           ''
       }
@@ -297,21 +330,31 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
     '';
 
   # Only the `meta` fields that the transformer reads are in the walk.
-  buildtime-meta = pkgs.runCommand "buildtime-meta" { nativeBuildInputs = [ pkgs.jq ]; } ''
-    jq -e --slurp '
-      add as $entries
-      | ($entries | map(.meta // {} | keys[]) | unique
-          | all(. as $k | ["description", "homepage", "identifiers", "license", "position"] | index($k)))
-      and ($entries | map(.meta.identifiers // {} | keys[]) | unique
-          | all(. as $k | ["cpe", "possibleCPEs", "purl"] | index($k)))
-      and ($entries | map(.meta.identifiers.possibleCPEs // [] | .[] | keys[]) | unique
-          | all(. == "cpe"))
-      and ($entries | map(.meta.license // empty | select(type == "array") | .[] | keys[]) | unique
-          | all(. as $k | ["fullName", "spdxId"] | index($k)))
-      and ($entries | map(select(.pname == "hello") | .meta) | .[0]
-          | (.description | type) == "string" and (.homepage | type) == "string"
-            and .license == "GPL-3.0-or-later" and (.position | type) == "string")
-    ' ${toString (shardsOf walkA)}
-    touch $out
-  '';
+  buildtime-meta =
+    let
+      expectedLicenses = map (license: {
+        inherit (license) fullName spdxId;
+      }) metaFixture.meta.license;
+    in
+    pkgs.runCommand "buildtime-meta" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      jq -e --slurp --argjson licenses '${builtins.toJSON expectedLicenses}' '
+        add as $entries
+        | ($entries | map(.meta // {} | keys[]) | unique
+            | all(. as $k | ["description", "homepage", "identifiers", "license", "position"] | index($k)))
+        and ($entries | map(select(.pname == "hello") | .meta) | .[0]
+            | (.description | type) == "string" and (.homepage | type) == "string"
+              and .license == "GPL-3.0-or-later" and (.position | type) == "string")
+        and ($entries | map(select(.name == "meta-fixture-1.0")) | length == 1)
+        and ($entries | map(select(.name == "meta-fixture-1.0") | .meta) | .[0]
+            | (keys == ["description", "identifiers", "license", "position"])
+              and .license == $licenses
+              and (.license | length) == 2
+              and .identifiers == {
+                cpe: "cpe:2.3:a:acme:meta-fixture:1.0:*:*:*:*:*:*:*",
+                purl: "pkg:generic/meta-fixture@1.0",
+                possibleCPEs: [{cpe: "cpe:2.3:a:acme:meta-fixture:1.0:*:*:*:*:*:*:*"}]
+              })
+      ' ${toString (shardsOf metaRoot)}
+      touch $out
+    '';
 }
