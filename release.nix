@@ -5,6 +5,7 @@ let
 
   bombon = import ./. { inherit pkgs; };
   inherit (bombon) transformer buildBom passthruVendoredSbom;
+  inherit (bombon.__internal) buildtimeDependencies;
 in
 {
   packages = {
@@ -23,7 +24,14 @@ in
     );
 
     integration = lib.recurseIntoAttrs (
-      import ./nix/tests { inherit pkgs buildBom passthruVendoredSbom; }
+      import ./nix/tests {
+        inherit
+          pkgs
+          buildBom
+          buildtimeDependencies
+          passthruVendoredSbom
+          ;
+      }
     );
   };
 
