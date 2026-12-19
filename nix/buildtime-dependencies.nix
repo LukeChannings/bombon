@@ -97,7 +97,10 @@ let
           lib.licenses.toSPDX license
         else if lib.isString license then
           license
-        else license.spdxId or "LicenseRef-unknown";
+        else if license ? spdxId then
+          license.spdxId
+        else
+          "LicenseRef-unknown";
 
       # Only what the transformer reads: the rest of `meta` (platforms,
       # maintainers, long descriptions, ...) is most of the walk's bytes.
@@ -122,16 +125,16 @@ let
         // lib.optionalAttrs (drv.meta ? identifiers) {
           identifiers =
             let
-              identifiers = optionalGetAttrs [
+              identifiers = keepAttrs [
                 "cpe"
                 "purl"
                 "possibleCPEs"
               ] drv.meta.identifiers;
             in
-            identifiers
-            // lib.optionalAttrs (identifiers ? possibleCPEs) {
-              possibleCPEs = map (keepAttrs [ "cpe" ]) identifiers.possibleCPEs;
-            };
+            if lib.isAttrs identifiers && lib.isList (identifiers.possibleCPEs or null) then
+              identifiers // { possibleCPEs = map (keepAttrs [ "cpe" ]) identifiers.possibleCPEs; }
+            else
+              identifiers;
         };
     in
     (optionalGetAttrs [

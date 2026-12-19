@@ -44,7 +44,8 @@
   that several `extraPaths` reach is listed once. The walk keeps only the
   `meta` fields the transformer reads (`license`, `homepage`, `description`,
   `position`, and `identifiers.{cpe,purl,possibleCPEs}`). The SBOM does not
-  change.
+  change. The shards are written at evaluation time, so evaluating an SBOM
+  with `includeBuildtimeDependencies` needs write access to the Nix store.
 
 ### Fixed
 
