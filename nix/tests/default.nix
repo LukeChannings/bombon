@@ -349,6 +349,15 @@ let
     echo ${guessed} ${pkgs.hello} > $out
   '';
 
+  # Keeps patches for its consumers in `patches`, like gnulib.
+  patchHolder = pkgs.runCommand "patch-holder-1.0" {
+    __structuredAttrs = true;
+    pname = "patch-holder";
+    version = "1.0";
+    patches.for-consumers = pkgs.writeText "for-consumers.patch" "--- a\n+++ b\n";
+  } "touch $out";
+  holding = pkgs.runCommand "holding-1.0" { } "echo ${patchHolder} > $out";
+
   genAttrsFromDrvs =
     drvs: f: builtins.listToAttrs (map (d: pkgs.lib.nameValuePair d.name (f d.drv d.options)) drvs);
 in
@@ -463,6 +472,14 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
         jq -e '[.components[] | select(.name == "hidden" and .version == "1.0-abc")] | length == 1' "$sbom"
         touch $out
       '';
+
+  # A `patches` that is not a list of patches is none.
+  patches-attrset = pkgs.runCommand "patches-attrset" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    sbom="${buildBom holding { describe = [ patchHolder ]; }}"
+    jq -e '[.components[] | select(.name == "patch-holder")]
+      | length == 1 and (.[0] | has("pedigree") | not)' "$sbom"
+    touch $out
+  '';
 
   hand-rolled-license =
     pkgs.runCommand "hand-rolled-license-check" { nativeBuildInputs = [ pkgs.jq ]; }

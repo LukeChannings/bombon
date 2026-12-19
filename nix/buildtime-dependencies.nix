@@ -77,6 +77,15 @@ let
       }
     );
 
+  # The patches a derivation applies. Some derivations, like gnulib, are no
+  # patched package themselves and keep an attribute set of patches for their
+  # consumers in `patches`, which is no patch.
+  patchesOf =
+    drv:
+    lib.filter (p: lib.isDerivation p || lib.isString p || lib.isPath p) (
+      lib.flatten (drv.patches or [ ])
+    );
+
   # Like lib.getAttrs but omit attrs that do not exist.
   optionalGetAttrs =
     names: attrs: lib.genAttrs (builtins.filter (x: lib.hasAttr x attrs) names) (name: attrs.${name});
@@ -146,7 +155,7 @@ let
     ] drv)
     // {
       path = drv.outPath;
-      patches = lib.flatten (drv.patches or [ ]);
+      patches = patchesOf drv;
       # Where the patches that were fetched (e.g. with `fetchpatch`) come from, by store path.
       patchUrls = lib.listToAttrs (
         lib.concatMap (
@@ -155,7 +164,7 @@ let
             name = builtins.unsafeDiscardStringContext patch.outPath;
             value = resolveUrl (lib.head patch.urls);
           }
-        ) (lib.flatten (drv.patches or [ ]))
+        ) (patchesOf drv)
       );
       # The store paths of this derivation's direct build-time dependencies, so the transformer can emit build-time `dependsOn` edges.
       buildReferences = lib.unique (map (o: o.outPath) (lib.concatLists (drvDeps drv)));
