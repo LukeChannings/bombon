@@ -48,6 +48,7 @@ pub fn transform(
         .0
         .clone()
         .into_values()
+        .filter(|derivation| !derivation.described)
         .filter(|derivation| !runtime_input.paths.contains(&derivation.path))
         .unique_by(|d| d.name.clone().unwrap_or(d.path.clone()));
 

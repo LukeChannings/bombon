@@ -211,6 +211,21 @@ let
       ln -s $sbom $out
     '';
 
+  # A version ending in a build id: from its store path alone it cannot be told
+  # from a version followed by an output's name.
+  hidden = pkgs.runCommand "hidden-1.0-abc" {
+    __structuredAttrs = true;
+    pname = "hidden";
+    version = "1.0-abc";
+    src.urls = [ "https://example.org/hidden-1.0-abc.tar.gz" ];
+  } "touch $out";
+
+  # Reaches `hidden` only through the context of a string, which the walk does
+  # not follow.
+  hiding = pkgs.runCommand "hiding-1.0" { } "echo ${hidden} > $out";
+
+  unreferenced = pkgs.runCommand "unreferenced-1.0" { } "touch $out";
+
   genAttrsFromDrvs =
     drvs: f: builtins.listToAttrs (map (d: pkgs.lib.nameValuePair d.name (f d.drv d.options)) drvs);
 in
@@ -227,6 +242,30 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
   srcs-urls = pkgs.runCommand "srcs-urls" { nativeBuildInputs = [ pkgs.jq ]; } ''
     sbom="${buildBom pkgs.tzdata { }}"
     jq -e '[.metadata.component.externalReferences[] | select(.type == "vcs") | .url] | length == ${toString (builtins.length pkgs.tzdata.srcs)} and all(startswith("https://"))' "$sbom"
+    touch $out
+  '';
+
+  # A described derivation names the store paths of its outputs, and only those
+  # in the closure become components.
+  describe = pkgs.runCommand "describe" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    plain="${buildBom hiding { }}"
+    described="${
+      buildBom hiding {
+        describe = [
+          hidden
+          unreferenced
+        ];
+        includeBuildtimeDependencies = true;
+      }
+    }"
+    broken="${buildBom hiding { describe = [ (hidden // { outputs = throw "fixture"; }) ]; }}"
+    jq -e '[.components[] | select(.name | startswith("hidden"))] | length == 0' "$plain"
+    jq -e '[.components[] | select(.name == "hidden")]
+      | length == 1
+        and .[0].version == "1.0-abc"
+        and (.[0].externalReferences | map(.url)) == ["https://example.org/hidden-1.0-abc.tar.gz"]' "$described"
+    jq -e '[.components[] | select(.name | startswith("unreferenced"))] | length == 0' "$described"
+    jq -e '[.components[] | select(.name | startswith("hidden"))] | length == 0' "$broken"
     touch $out
   '';
 

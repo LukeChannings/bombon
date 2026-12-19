@@ -135,6 +135,14 @@ An SBOM built from this new derivation will now include the vendored dependencie
   [`unsafeDiscardReferences`](https://nixos.org/manual/nix/stable/language/advanced-attributes#adv-attr-unsafeDiscardReferences)
   but you still want their contents to appear in the SBOM. The `extraPaths`
   will appear as components of the main derivation.
+- `describe`: a list of derivations that describe store paths of the closure
+  which bombon cannot find a derivation for, such as those that hide in the
+  context of a string. Their outputs are not walked and add nothing to the
+  closure: a store path in the closure that one of them names becomes a
+  component with that derivation's name, version, source and `meta`, instead
+  of a name and version guessed from the store path. A derivation that bombon
+  finds itself wins over its description, and one that does not evaluate is
+  left out.
 - `includeBuildtimeDependencies`: boolean flag to include buildtime dependencies in output.
 - `excludes`: a list of regex patterns of store paths to exclude from the final
   SBOM.

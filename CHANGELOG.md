@@ -4,6 +4,10 @@
 
 ### Added
 
+- Added the `describe` option to `buildBom`: derivations that describe store
+  paths of the closure which the walk cannot reach, like those that hide in the
+  context of a string, so that they get their own name, version, source and
+  `meta` instead of a guess from the store path.
 - Added `passthruVendoredSbom.npm` to generate SBOMs for vendored npm
   dependencies of packages that use `npmConfigHook` (e.g. anything built with
   `buildNpmPackage`). The SBOM is generated with `npm sbom`.

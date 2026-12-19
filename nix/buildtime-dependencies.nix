@@ -121,7 +121,11 @@ let
 
 in
 
-drv: extraPaths:
+drv:
+{
+  extraPaths ? [ ],
+  describe ? [ ],
+}:
 
 let
 
@@ -129,7 +133,26 @@ let
 
   allBuildtimeDerivations = lib.flatten (map buildtimeDerivations allDrvs);
 
-  allFields = map (item: fields item.drv) allBuildtimeDerivations;
+  # A described derivation is not walked and has no build-time edges of its
+  # own: it only names the store paths of its outputs. One that does not
+  # evaluate is left out, since a description is never a reason for the SBOM
+  # not to evaluate.
+  describedFields = lib.concatMap (
+    described:
+    let
+      attempt = builtins.tryEval (
+        let
+          outputs = map (output: removeAttrs (fields output) [ "buildReferences" ] // { described = true; }) (
+            drvOutputs described
+          );
+        in
+        builtins.deepSeq outputs outputs
+      );
+    in
+    if attempt.success then attempt.value else [ ]
+  ) describe;
+
+  allFields = map (item: fields item.drv) allBuildtimeDerivations ++ describedFields;
 
   # The transformer reads only the patches and vendored SBOMs. The other store
   # paths are just names to it, and with their context building the SBOM
