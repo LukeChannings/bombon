@@ -15,6 +15,10 @@ pub struct Derivation {
     pub src: Option<Src>,
     pub vendored_sbom: Option<String>,
     pub patches: Vec<String>,
+    /// Described by the caller rather than found by walking the target's dependencies: it
+    /// only names its own store path and is never a buildtime dependency.
+    #[serde(default)]
+    pub described: bool,
     #[serde(default)]
     pub patch_urls: HashMap<String, String>,
     #[serde(default)]

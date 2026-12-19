@@ -181,7 +181,11 @@ let
 
 in
 
-drv: extraPaths:
+drv:
+{
+  extraPaths ? [ ],
+  describe ? [ ],
+}:
 
 let
 
@@ -190,11 +194,33 @@ let
     fields = fields item.drv;
   }) (buildtimeDerivations ([ drv ] ++ extraPaths));
 
-  # The first character of the store hash: a store path's hash has no
-  # structure, so the entries spread evenly over at most 32 shards.
+  # A described derivation is not walked and has no build-time edges of its
+  # own: it only names the store paths of its outputs. One that does not
+  # evaluate is left out, since a description is never a reason for the SBOM
+  # not to evaluate.
+  described = lib.concatMap (
+    described:
+    let
+      attempt = builtins.tryEval (
+        let
+          outputs = map (output: {
+            key = output.outPath;
+            fields = removeAttrs (fields output) [ "buildReferences" ] // {
+              described = true;
+            };
+          }) (drvOutputs described);
+        in
+        builtins.deepSeq outputs outputs
+      );
+    in
+    if attempt.success then attempt.value else [ ]
+  ) describe;
+
+  # The first `width` characters of the store hash: a store path's hash has no
+  # structure, so the entries spread evenly over at most 32^width shards.
   shardKey =
-    key:
-    builtins.substring (builtins.stringLength builtins.storeDir + 1) 1 (
+    width: key:
+    builtins.substring (builtins.stringLength builtins.storeDir + 1) width (
       builtins.unsafeDiscardStringContext key
     );
 
@@ -205,16 +231,25 @@ let
   # The transformer reads only the patches and vendored SBOMs. The other store
   # paths are just names to it, and with their context building the SBOM
   # would realise the whole build closure.
-  shards = lib.mapAttrsToList (
-    shard: items:
-    builtins.toFile "bombon-buildtime-dependencies-${shard}.json" (
-      builtins.unsafeDiscardStringContext (builtins.toJSON (map (item: item.fields) items))
-    )
-  ) (builtins.groupBy (item: shardKey item.key) entries);
+  #
+  # Descriptions differ more between roots than the walk does, since each
+  # root describes what it holds, so they are kept apart from it and split
+  # finer.
+  shardsOf =
+    prefix: width: items:
+    lib.mapAttrsToList (
+      shard: items:
+      builtins.toFile "${prefix}-${shard}.json" (
+        builtins.unsafeDiscardStringContext (builtins.toJSON (map (item: item.fields) items))
+      )
+    ) (builtins.groupBy (item: shardKey width item.key) items);
+
+  shards =
+    shardsOf "bombon-buildtime-dependencies" 1 entries ++ shardsOf "bombon-described" 2 described;
 
   readPaths = lib.concatMap (
     item: item.fields.patches ++ lib.optional (item.fields ? vendoredSbom) item.fields.vendoredSbom
-  ) entries;
+  ) (entries ++ described);
 
 in
 
